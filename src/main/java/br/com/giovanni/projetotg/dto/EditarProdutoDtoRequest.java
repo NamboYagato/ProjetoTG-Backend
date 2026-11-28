@@ -1,7 +1,9 @@
 package br.com.giovanni.projetotg.dto;
 
+import java.time.Instant;
+
 public record EditarProdutoDtoRequest(
-        String nome,
-        Double valor
+        Double valor,
+        Instant vistoEm
 ) {
 }

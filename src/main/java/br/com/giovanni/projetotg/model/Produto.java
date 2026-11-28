@@ -2,6 +2,7 @@ package br.com.giovanni.projetotg.model;
 
 import jakarta.persistence.*;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -21,6 +22,11 @@ public class Produto {
     private List<Voto> votos;
     private long totalCorreto;
     private long totalIncorreto;
+    @Column(nullable = false)
+    private Instant vistoEm;
+    @Column(nullable = false, updatable = false)
+    private Instant criadoEm;
+    private Instant editadoEm;
     @Version
     private long version;
 
@@ -28,12 +34,14 @@ public class Produto {
         this.votos = new ArrayList<>();
     }
 
-    public Produto(String nome, Double valor, Mercado mercado, Usuario usuario) {
+    public Produto(String nome, Double valor, Mercado mercado, Usuario usuario, Instant vistoEm, Instant criadoEm) {
         this.nome = nome;
         this.valor = valor;
         this.mercado = mercado;
         this.usuario = usuario;
         this.votos = new ArrayList<>();
+        this.vistoEm = vistoEm;
+        this.criadoEm = criadoEm;
     }
 
     public long getId() {
@@ -54,10 +62,6 @@ public class Produto {
 
     public Usuario getUsuario() {
         return usuario;
-    }
-
-    public void setNome(String nome) {
-        this.nome = nome;
     }
 
     public void setValor(Double valor) {
@@ -82,5 +86,25 @@ public class Produto {
 
     public void setTotalIncorreto(long totalIncorreto) {
         this.totalIncorreto = totalIncorreto;
+    }
+
+    public Instant getVistoEm() {
+        return vistoEm;
+    }
+
+    public Instant getCriadoEm() {
+        return criadoEm;
+    }
+
+    public Instant getEditadoEm() {
+        return editadoEm;
+    }
+
+    public void setVistoEm(Instant vistoEm) {
+        this.vistoEm = vistoEm;
+    }
+
+    public void setEditadoEm(Instant editadoEm) {
+        this.editadoEm = editadoEm;
     }
 }

@@ -1,5 +1,7 @@
 package br.com.giovanni.projetotg.dto;
 
+import java.time.Instant;
+
 public record ProdutoDtoResponse(
         String nome,
         Double valor,
@@ -7,6 +9,9 @@ public record ProdutoDtoResponse(
         MercadoDtoSummary mercado,
         UsuarioDtoSummary usuario,
         long totalCorreto,
-        long totalIncorreto
+        long totalIncorreto,
+        Instant vistoEm,
+        Instant criadoEm,
+        Instant editadoEm
 ) {
 }

@@ -9,11 +9,15 @@ import br.com.giovanni.projetotg.model.Usuario;
 import br.com.giovanni.projetotg.repository.MercadoRepository;
 import br.com.giovanni.projetotg.repository.ProdutoRepository;
 import br.com.giovanni.projetotg.repository.UsuarioRepository;
+import br.com.giovanni.projetotg.repository.VotoRepository;
 import jakarta.persistence.EntityNotFoundException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -24,11 +28,18 @@ public class GerenciaProdutos {
     private final ProdutoRepository produtoRepository;
     private final MercadoRepository mercadoRepository;
     private final UsuarioRepository usuarioRepository;
+    private final VotoRepository votoRepository;
 
-    public GerenciaProdutos(ProdutoRepository produtoRepository, MercadoRepository mercadoRepository, UsuarioRepository usuarioRepository) {
+    public GerenciaProdutos(ProdutoRepository produtoRepository, MercadoRepository mercadoRepository, UsuarioRepository usuarioRepository, VotoRepository votoRepository) {
         this.produtoRepository = produtoRepository;
         this.mercadoRepository = mercadoRepository;
         this.usuarioRepository = usuarioRepository;
+        this.votoRepository = votoRepository;
+    }
+
+    private ProdutoDtoResponse toResponse(Produto p) {
+        UsuarioDtoSummary u = p.getUsuario() == null ? new UsuarioDtoSummary("Usuário deletado") : new UsuarioDtoSummary(p.getUsuario().getNome());
+        return new ProdutoDtoResponse(p.getNome(), p.getValor(), p.getId(), new MercadoDtoSummary(p.getMercado().getNome(), p.getMercado().getId()), u, p.getTotalCorreto(), p.getTotalIncorreto(), p.getVistoEm(), p.getCriadoEm(), p.getEditadoEm());
     }
 
     public List<ProdutoDtoResponse> getProdutos(String nome) {
@@ -39,36 +50,69 @@ public class GerenciaProdutos {
         } else {
             produtos = produtoRepository.findAll();
         }
-        response = produtos.stream().map(p -> new ProdutoDtoResponse(p.getNome(), p.getValor(), p.getId(), new MercadoDtoSummary(p.getMercado().getNome(), p.getMercado().getId()), p.getUsuario() == null ? new UsuarioDtoSummary("Usuário deletado") : new UsuarioDtoSummary(p.getUsuario().getNome()), p.getTotalCorreto(), p.getTotalIncorreto())).collect(Collectors.toList());
+        response = produtos.stream().map(this::toResponse).collect(Collectors.toList());
         return response;
     }
 
     public ProdutoDtoResponse novoProduto(NovoProdutoDtoRequest dtoRequest) {
         UUID usuarioId = UUID.fromString(Objects.requireNonNull(SecurityContextHolder.getContext().getAuthentication()).getName());
         Usuario usuario = usuarioRepository.findById(usuarioId).orElseThrow(() -> new EntityNotFoundException("Usuário não encontrado"));
-        Produto produto = new Produto(dtoRequest.nome(), dtoRequest.valor(), mercadoRepository.findById(dtoRequest.idMercado()).orElseThrow(() -> new EntityNotFoundException("Mercado não encontrado!")), usuario);
+        Mercado mercado = mercadoRepository.findById(dtoRequest.idMercado()).orElseThrow(() -> new EntityNotFoundException("Mercado não encontrado"));
+        Instant agora = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+        Instant vistoEm = dtoRequest.vistoEm() != null ? dtoRequest.vistoEm() : agora;
+        if (vistoEm.isAfter(agora)) {
+            throw new IllegalArgumentException("A data da postagem não pode ser posterior à data atual!");
+        }
+        Produto produto = new Produto(dtoRequest.nome(), dtoRequest.valor(), mercado, usuario, vistoEm, agora);
         produtoRepository.save(produto);
-        return new ProdutoDtoResponse(produto.getNome(), produto.getValor(), produto.getId(), new MercadoDtoSummary(produto.getMercado().getNome(), produto.getMercado().getId()), new UsuarioDtoSummary(produto.getUsuario().getNome()), produto.getTotalCorreto(), produto.getTotalIncorreto());
+        return toResponse(produto);
     }
 
+    @Transactional
     public ProdutoDtoResponse editarProduto(EditarProdutoDtoRequest dtoRequest, long id) {
         UUID usuarioId = UUID.fromString(Objects.requireNonNull(SecurityContextHolder.getContext().getAuthentication()).getName());
         Usuario usuario = usuarioRepository.findById(usuarioId).orElseThrow(() -> new EntityNotFoundException("Usuário não encontrado!"));
         Produto produto = produtoRepository.findById(id).orElseThrow(() -> new EntityNotFoundException("Produto não encontrado!"));
+        Double novoValor = dtoRequest.valor();
+        Instant novoVistoEm = dtoRequest.vistoEm();
+
         if (produto.getUsuario() == null) {
             throw new UserDeletedException("Usuário dono do produto deletado. Não é permitido editar produto sem dono");
         }
         if (!produto.getUsuario().getId().equals(usuario.getId())) {
             throw new AccessDeniedException("Você não tem permissão para editar este produto!");
         }
-        if (dtoRequest.nome() != null && !dtoRequest.nome().isBlank()) {
-            produto.setNome(dtoRequest.nome());
+
+        if (novoValor != null && novoValor < 0) {
+            throw new IllegalArgumentException("Valor não pode ser negativo!");
         }
-        if (dtoRequest.valor() != null && dtoRequest.valor() > 0) {
-            produto.setValor(dtoRequest.valor());
+
+        Instant agora = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+        if (novoVistoEm != null) {
+            if (novoVistoEm.isAfter(agora)) {
+                throw new IllegalArgumentException("A nova data não pode ser posterior à data atual!");
+            }
+            if (novoVistoEm.isBefore(produto.getVistoEm())) {
+                throw new IllegalArgumentException("A nova data não pode ser anterior à data em que o produto foi visto!");
+            }
         }
+
+        boolean mudouValor = novoValor != null && !novoValor.equals(produto.getValor());
+        boolean mudouVisto = novoVistoEm != null && !novoVistoEm.equals(produto.getVistoEm());
+        if (!mudouValor && !mudouVisto) {
+            throw new IllegalArgumentException("Nenhuma alteração foi identificada. Modifique pelo menos um campo antes de salvar!");
+        }
+
+        if (mudouValor) produto.setValor(novoValor);
+        if (mudouVisto) produto.setVistoEm(novoVistoEm);
+        produto.setEditadoEm(agora);
+
+        produto.setTotalIncorreto(0);
+        produto.setTotalCorreto(0);
+        votoRepository.deleteByProdutoId(produto.getId());
+
         produtoRepository.save(produto);
-        return new ProdutoDtoResponse(produto.getNome(), produto.getValor(), produto.getId(), new MercadoDtoSummary(produto.getMercado().getNome(), produto.getMercado().getId()), new UsuarioDtoSummary(produto.getUsuario().getNome()), produto.getTotalCorreto(), produto.getTotalIncorreto());
+        return toResponse(produto);
     }
 
     public void deletarProduto(long id) {
@@ -86,18 +130,18 @@ public class GerenciaProdutos {
 
     public ProdutoDtoResponse buscarProduto(long id) {
         Produto p = produtoRepository.findById(id).orElseThrow(() -> new EntityNotFoundException("Produto não encontrado!"));
-        return new ProdutoDtoResponse(p.getNome(), p.getValor(), p.getId(), new MercadoDtoSummary(p.getMercado().getNome(), p.getMercado().getId()), p.getUsuario() == null ? new UsuarioDtoSummary("Usuário deletado") : new UsuarioDtoSummary(p.getUsuario().getNome()), p.getTotalCorreto(), p.getTotalIncorreto());
+        return toResponse(p);
     }
 
     public List<ProdutoDtoResponse> buscarProdutosPorMercado(long id) {
         Mercado mercado = mercadoRepository.findById(id).orElseThrow(() -> new EntityNotFoundException("Mercado não encontrado!"));
         List<Produto> produtos = produtoRepository.findByMercado(mercado);
-        return produtos.stream().map(p -> new ProdutoDtoResponse(p.getNome(), p.getValor(), p.getId(), new MercadoDtoSummary(p.getMercado().getNome(), p.getMercado().getId()), p.getUsuario() == null ? new UsuarioDtoSummary("Usuário deletado") : new UsuarioDtoSummary(p.getUsuario().getNome()), p.getTotalCorreto(), p.getTotalIncorreto())).collect(Collectors.toList());
+        return produtos.stream().map(this::toResponse).collect(Collectors.toList());
     }
 
     public List<ProdutoDtoResponse> buscarProdutosPorUsuario(UUID id) {
         Usuario usuario = usuarioRepository.findById(id).orElseThrow(() -> new EntityNotFoundException("Usuário não encontrado!"));
         List<Produto> produtos = produtoRepository.findByUsuario(usuario);
-        return produtos.stream().map(p -> new ProdutoDtoResponse(p.getNome(), p.getValor(), p.getId(), new MercadoDtoSummary(p.getMercado().getNome(), p.getMercado().getId()), new UsuarioDtoSummary(p.getUsuario().getNome()), p.getTotalCorreto(), p.getTotalIncorreto())).collect(Collectors.toList());
+        return produtos.stream().map(this::toResponse).collect(Collectors.toList());
     }
 }
