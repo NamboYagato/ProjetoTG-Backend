@@ -55,6 +55,12 @@ public class GerenciaProdutos {
     }
 
     public ProdutoDtoResponse novoProduto(NovoProdutoDtoRequest dtoRequest) {
+        if (dtoRequest.nome() == null || dtoRequest.nome().isBlank()) {
+            throw new IllegalArgumentException("Nome não pode ser vazio!");
+        }
+        if (dtoRequest.valor() == null || dtoRequest.valor() < 0) {
+            throw new IllegalArgumentException("Valor deve ser informado e não pode ser negativo!");
+        }
         UUID usuarioId = UUID.fromString(Objects.requireNonNull(SecurityContextHolder.getContext().getAuthentication()).getName());
         Usuario usuario = usuarioRepository.findById(usuarioId).orElseThrow(() -> new EntityNotFoundException("Usuário não encontrado"));
         Mercado mercado = mercadoRepository.findById(dtoRequest.idMercado()).orElseThrow(() -> new EntityNotFoundException("Mercado não encontrado"));
