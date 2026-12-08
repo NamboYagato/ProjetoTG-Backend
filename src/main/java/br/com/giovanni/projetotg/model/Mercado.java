@@ -28,7 +28,7 @@ public class Mercado {
     private Estados estado;
     @Column(nullable = false)
     private String cep;
-    @OneToMany(mappedBy = "mercado", fetch = FetchType.EAGER, cascade = CascadeType.REMOVE)
+    @OneToMany(mappedBy = "mercado", cascade = CascadeType.REMOVE)
     private List<Produto> produtos;
 
     public Mercado() {
